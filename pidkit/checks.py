@@ -1,14 +1,15 @@
 """Stage 4. Data consistency checks. Always run; findings are never silently fixed."""
 from collections import defaultdict
-from .deliver import TRIP
+from .deliver import TRIP, number
 
 RULES = {  # code: (severity, what it means)
  "E01": ("High", "Sheet could not be fully read"), "E02": ("High", "Tag text not tied to any symbol or pipe"), "E03": ("Medium", "Text looks like a tag but breaks the numbering rule"),
- "E04": ("High", "OCR confidence too low"), "L01": ("High", "Pipe has no line number"), "L02": ("High", "Pipe carries two different line numbers"),
+ "E04": ("High", "OCR confidence too low"), "E05": ("High", "Same drawing number in more than one file or page"),
+ "L01": ("High", "Pipe has no line number"), "L02": ("High", "Pipe carries two different line numbers"),
  "L03": ("High", "Same line sequence has different size, class or insulation"), "L04": ("High", "Pipe class not in the piping specification"), "L05": ("High", "Pipe class not allowed for this fluid"),
  "L06": ("Medium", "Pipe end is not connected to anything"), "L07": ("Medium", "Branch is larger than its header"), "L08": ("Low", "Flow direction not shown"),
  "V01": ("High", "Valve or specialty symbol has no tag"), "V02": ("High", "Tag used more than once"), "V03": ("High", "Relief valve set pressure missing or above vessel design pressure"),
- "O01": ("High", "Off-page connector has no matching connector on the other sheet"), "Q01": ("High", "Equipment is not in the datasheet register"), "Q02": ("High", "P&ID and datasheet values differ"), "Q03": ("Medium", "Datasheet exists but equipment is not on any P&ID"),
+ "O01": ("High", "Off-page connector has no matching connector on the other sheet"), "Q01": ("High", "Equipment is not in the datasheet register"), "Q02": ("High", "P&ID and datasheet values differ"), "Q04": ("Medium", "Register value is not a number, so it was not compared"), "Q03": ("Medium", "Datasheet exists but equipment is not on any P&ID"),
  "I01": ("Medium", "Instrument is not in the instrument register"), "I02": ("Medium", "Register instrument is not on any P&ID"), "I03": ("High", "Control loop is incomplete"), "I04": ("High", "Trip instrument is not wired to an interlock"),
  "C01": ("High", "Interlock has no cause or no effect"), "C02": ("Medium", "Trip setting missing from register"), "T01": ("High", "New-to-existing connection has no tie-in number"), "T02": ("High", "Tie-in is not at a new-to-existing connection"),
  "D01": ("Medium", "Demolition line has no demolition note")}
@@ -36,7 +37,14 @@ def run_checks(sheets, D, reg, cfg):
     for t, L in seen.items():
         if len(L) > 1: add("V02", L[1][0], t, "Also on " + ", ".join(x[0]["dwg"] for x in L[:1]), L[1][1]["at"])
     seqs = defaultdict(dict); sizes = {}
-    f = lambda s: sum(eval_frac(x) for x in s.split("-"))
+    f = size_in
+    by = defaultdict(list)
+    for S in sheets: by[S["dwg"]].append(S)
+    for d, L in by.items():
+        if len(L) > 1: add("E05", L[1], d, "Files: " + ", ".join(f"{S['source']} (rev {S['rev'] or '?'})" for S in L) + ". Keep one and rerun")
+    for r in reg.get("equipment", []):
+        bad = [k for k in ("capacity", "design_p", "design_t") if r.get(k) and number(r[k]) is None]
+        if bad: add("Q04", "", r["tag"], ", ".join(f"{k} = {r[k]}" for k in bad))
     for S in vec:
         for l in S["lines"]:
             if not l["tag"]: add("L01", S, "(no number)", f"From {l['frm'] or '?'} to {l['to'] or '?'}", l["at"])
@@ -71,9 +79,9 @@ def run_checks(sheets, D, reg, cfg):
         st = {v["tag"]: v for v in S["valves"]}; dps = [float(e["dp"]) for e in S["equipment_data"] if e["tag"].startswith("V")]
         for t, v in st.items():
             if v["cls"] == "PSV":
-                sp = ins.get(t, {}).get("setpoint", "").split()
-                if not sp: add("V03", S, t, "No set pressure in register", v["at"])
-                elif dps and float(sp[0]) > min(dps): add("V03", S, t, f"Set {sp[0]} barg, vessel design {min(dps)} barg", v["at"])
+                sp = number(ins.get(t, {}).get("setpoint"))
+                if sp is None: add("V03", S, t, "No set pressure in register", v["at"])
+                elif dps and sp > min(dps): add("V03", S, t, f"Set {sp:g} barg, vessel design {min(dps)} barg", v["at"])
         wired = {tuple(x) for ab in S["signals"] for x in ab if any(y[0] == "interlock" for y in ab)}
         for i in S["instruments"]:
             if i["tag"] and TRIP.search(i["fn"]):
@@ -101,7 +109,9 @@ def run_checks(sheets, D, reg, cfg):
     o = {"High": 0, "Medium": 1, "Low": 2}; F.sort(key=lambda r: (o[r["Severity"]], r["Code"], r["Drawing"], r["Item"]))
     return F
 
-def eval_frac(x): a, _, b = x.partition("/"); return float(a) / float(b or 1)
+def size_in(s):
+    """Pipe size text to inches: 10, 2.5, 3/4, 1-1/2."""
+    return sum(float(a) / float(b or 1) for a, _, b in (x.partition("/") for x in s.split("-")))
 
 def reconcile(sheets, D):
     """Conservation check: symbols counted on the drawings must equal rows in the lists."""

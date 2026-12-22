@@ -3,6 +3,8 @@ ezdxf
 openpyxl
 pyyaml
 opencv-python-headless
-pytesseract
+rapidocr
+onnxruntime
+pytesseract   # optional fallback for scans
 numpy
 pytest

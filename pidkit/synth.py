@@ -53,7 +53,6 @@ def sheet(C, i, n, rnd, bad, T, reg):
     if "L05" in bad: L[9] = L[9].replace("A1A", "B1A"); E("L05", L[9])
     if "L07" in bad: L[10] = L[10].replace('4"', '12"'); E("L07", L[10])
     if "L01" in bad: L[3] = None; E("L01", "(no number)")
-    pipe = lambda P, c=BLACK: [C.line(p, q, 1.5, c) for p, q in zip(P, P[1:])]
     def label(k, x, y, rot=0):
         if L[k]: C.text(x, y, L[k], 6.5, rot=rot)
     def arrow(x, y, d, c=BLACK): C.poly({"r": [(x + 4, y), (x - 4, y - 2.5), (x - 4, y + 2.5)], "u": [(x, y - 4), (x - 2.5, y + 4), (x + 2.5, y + 4)], "d": [(x, y + 4), (x - 2.5, y - 4), (x + 2.5, y - 4)]}[d], c, True)
@@ -65,7 +64,6 @@ def sheet(C, i, n, rnd, bad, T, reg):
     sig = lambda *P: [C.line(p, q, .6, BLACK, True) for p, q in zip(P, P[1:])]; tap = lambda *P: [C.line(p, q, .6) for p, q in zip(P, P[1:])]
     def opc(x, y, d, ref, k, left=False):
         C.poly([(x, y - 9), (x + 55, y - 9), (x + 65, y), (x + 55, y + 9), (x, y + 9)]); C.text(x + 28, y + 2, f"{d} {ref}", 6)
-    g = lambda q, z: (q[0], q[1] - 7, q[0], q[1] + 7) if z else (q[0] - 7, q[1], q[0] + 7, q[1])
     def hpipe(x0, y, x1, xs, c=BLACK):                      # horizontal pipe broken at in-line symbols
         x = x0
         for q in sorted(xs): C.line((x, y), (q - 7, y), 1.5, c); x = q + 7
@@ -81,7 +79,7 @@ def sheet(C, i, n, rnd, bad, T, reg):
     # 1 feed
     x1, x2 = 165 + j(), 200; hpipe(130, 200, 260, [x1, x2]); opc(65, 200, "FROM", dw(i - 1) if i else "B.L.", 1); arrow(236, 200, "r"); label(1, 162, 189); valve(x1, 200, f"HV-{a}01", 1); valve(x2, 200, f"XV-{a}01", 1)
     # 2 suction A, 3 suction B
-    xv = 325 + j(3); has = i % 4 != 3; vpipe(295, 330, 560, []); xs = [385 + j()] + ([420 + j(3)] if has else []); C.line((295, 560), (350, 560), 1.5); hpipe(350, 560, 448, xs); label(2, 335, 551); arrow(295, 450, "d"); valve(xs[0], 560, f"HV-{a}02", 2)
+    j(3); has = i % 4 != 3; vpipe(295, 330, 560, []); xs = [385 + j()] + ([420 + j(3)] if has else []); C.line((295, 560), (350, 560), 1.5); hpipe(350, 560, 448, xs); label(2, 335, 551); arrow(295, 450, "d"); valve(xs[0], 560, f"HV-{a}02", 2)
     if has:
         x = xs[1]; C.poly([(x - 7, 553), (x + 7, 553), (x + 7, 567), (x - 7, 567)]); C.text(x, 580, STR, 5.5); T["specialties"].append([D, STR])
     C.line((350, 560), (350, 680), 1.5); x3 = 415 + j(); hpipe(350, 680, 448, [x3]); label(3, 390, 671); arrow(350, 620, "d"); valve(x3, 680, None if "V01" in bad else f"HV-{a}03", 3)

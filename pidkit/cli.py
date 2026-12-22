@@ -14,16 +14,23 @@ EXT = (".pdf", ".dxf", ".png", ".jpg", ".jpeg", ".tif", ".tiff")
 
 def work(path, cfg, key, cache):
     c = os.path.join(cache, f"{hashlib.sha256((sha(path) + key).encode()).hexdigest()[:32]}.json")
-    if os.path.exists(c): return json.load(open(c)), True
+    if os.path.exists(c):
+        try: return json.load(open(c)), True
+        except ValueError: os.remove(c)                   # half-written by an interrupted run
     try: S = [interpret(pg, cfg, os.path.basename(path)) for pg in read_any(path)]
     except Exception as e: return dict(error=f"{type(e).__name__}: {e}", source=os.path.basename(path)), False
-    S = json.loads(json.dumps(S)); json.dump(S, open(c, "w")); return S, False
+    S = json.loads(json.dumps(S)); 
+    with open(c + ".tmp", "w") as h: json.dump(S, h)
+    os.replace(c + ".tmp", c); return S, False
 
 def registers(d):
     out = {}
     for k, f in (("equipment", "equipment_datasheets.csv"), ("instruments", "instrument_register.csv")):
         p = os.path.join(d or "", f)
-        if d and os.path.exists(p): out[k] = list(csv.DictReader(open(p, encoding="utf-8-sig")))
+        if d and os.path.exists(p): 
+            with open(p, encoding="utf-8-sig", newline="") as h: out[k] = [{(a or "").strip().lower(): (b or "").strip() for a, b in r.items() if a is not None} for r in csv.DictReader(h)]
+            if out[k] and "tag" not in out[k][0]: sys.exit(f"{f} needs a 'tag' column")
+            out[k] = [r for r in out[k] if r["tag"]]
     return out
 
 def finish(sheets, reg, cfg):
@@ -37,8 +44,20 @@ def gate(sheets, recon, errs, cfg):
     if len(vec) < len(sheets): print(f"  WARNING {len(sheets) - len(vec)} scanned sheet(s): from/to, tie-ins and trips must be completed by hand")
     return ok
 
+def load_config(raw, name):
+    """Read the legend and say plainly what is wrong with it."""
+    import re
+    try: cfg = yaml.safe_load(raw)
+    except yaml.YAMLError as e: sys.exit(f"Config {name} is not valid YAML: {e}")
+    need = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "..", "config", "project.yaml"))).keys(); miss = sorted(need - set(cfg or {}))
+    if miss: sys.exit(f"Config {name} is missing: {', '.join(miss)}")
+    for k, v in {**cfg["patterns"], "drawing_no": cfg["drawing_no"], "revision": cfg["revision"], "equipment_data": cfg["equipment_data"]}.items():
+        try: re.compile(v)
+        except re.error as e: sys.exit(f"Config {name}: pattern '{k}' is not a valid expression ({e})")
+    return cfg
+
 def run(a):
-    t0 = time.perf_counter(); raw = open(a.config).read(); cfg = yaml.safe_load(raw); key = raw + __version__ + code_hash()
+    t0 = time.perf_counter(); raw = open(a.config).read(); cfg = load_config(raw, a.config); key = raw + __version__ + code_hash()
     files = sorted(p for p in glob.glob(os.path.join(a.input, "*")) if p.lower().endswith(EXT))
     if not files: sys.exit(f"No drawings found in {a.input}")
     cache = os.path.join(a.out, "cache"); os.makedirs(cache, exist_ok=True); reg = registers(a.registers); sheets, errs, hits = [], [], 0
@@ -56,6 +75,7 @@ def run(a):
         print("STOPPED. Fix config/project.yaml using the pilot workbook, or add --force."); files = pilot
     rest = [f for f in files if f not in pilot]
     if rest:
+        os.environ["PIDKIT_THREADS"] = str(max(1, (os.cpu_count() or 1) // a.workers))   # share cores between OCR workers
         print(f"STAGE 2  Scale up: {len(rest)} drawings on {a.workers} workers | estimate {hms(per * len(rest) / a.workers)}"); p = Progress(len(rest), "extract")
         with ProcessPoolExecutor(a.workers) as ex:
             for fu in as_completed([ex.submit(work, f, cfg, key, cache) for f in rest]): take(fu.result()); p.step()

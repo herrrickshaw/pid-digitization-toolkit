@@ -1,0 +1,5 @@
+[run]
+source = pidkit
+concurrency = multiprocessing
+parallel = True
+patch = subprocess

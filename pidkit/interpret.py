@@ -50,7 +50,23 @@ def _connect(segs, tol, bridges=()):
             uf.u(t[0][0], t[1][0]); free = [e for e in free if e not in t]
     return [uf.f(i) for i in range(n)], tees, free
 
+def _scale(x, k):
+    """Scale every coordinate in a page of primitives."""
+    pt = lambda p: (p[0] * k, p[1] * k)
+    return dict(x, segs=[dict(s, p=pt(s["p"]), q=pt(s["q"]), w=s["w"] * k) for s in x["segs"]], polys=[dict(q, pts=[pt(p) for p in q["pts"]], w=q["w"] * k) for q in x["polys"]],
+                circles=[dict(c, c=pt(c["c"]), r=c["r"] * k) for c in x["circles"]], texts=[dict(t, box=tuple(v * k for v in t["box"])) for t in x["texts"]])
+
+def _restore(o, k):
+    """Put reported positions back into the units of the original page."""
+    if isinstance(o, dict): return {a: ([v * k for v in b] if a == "at" and b else _restore(b, k)) for a, b in o.items()}
+    return [_restore(v, k) for v in o] if isinstance(o, list) else o
+
 def interpret(pg, cfg, source=""):
+    ref = cfg["geometry"].get("reference_side") or 0; k = ref / pg["size"] if ref and pg.get("size") else 1
+    if abs(k - 1) < .02: return _interpret(pg, cfg, source)
+    return _restore(_interpret(_scale(pg, k), cfg, source), 1 / k)
+
+def _interpret(pg, cfg, source):
     g, pat, tol = cfg["geometry"], {k: re.compile(v) for k, v in cfg["patterns"].items()}, cfg["geometry"]["touch_tol"]
     alltext = "\n".join(t["s"] for t in pg["texts"])
     m = re.search(cfg["drawing_no"], alltext); r = re.search(cfg["revision"], alltext)
@@ -63,7 +79,7 @@ def interpret(pg, cfg, source=""):
     # --- text -> typed tags
     tags = defaultdict(list); frag = []
     for t in pg["texts"]:
-        s = t["s"].replace("”", '"').replace("″", '"')
+        s = re.sub(r"[”“″]|''", '"', t["s"])
         e = re.fullmatch(cfg["equipment_data"], s)
         if e: S["equipment_data"].append(e.groupdict()); continue
         for k, p in pat.items():
@@ -186,7 +202,6 @@ def interpret(pg, cfg, source=""):
             for p in (s["p"], s["q"]):
                 out[uf.f(i)].append(p)
         return out.values()
-    links = defaultdict(set)
     for ps in nets([s for s in pg["segs"] if s["dash"]]):
         hit = {id(o): (k, o) for p in ps for k, o in objs if boxdist(p, o["box"]) <= tol}
         L = list(hit.values())

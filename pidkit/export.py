@@ -23,7 +23,9 @@ def table(wb, name, rows, note):
             if c == "Match":
                 t = {k: CL(cols.index(k) + 1) + str(i) for k in cols}; P = ("capacity", "design P (barg)", "design T (C)")
                 v = f'=IF({t["Datasheet capacity"]}="","No datasheet",IF(AND(' + ",".join(f'{t["P&ID " + p]}={t["Datasheet " + p]}' for p in P) + '),"OK","DIFFERS"))'
-            x = ws.cell(i, j, v); x.font = F(); x.border = LINE; x.alignment = Alignment(vertical="top", wrap_text=True)
+            x = ws.cell(i, j, v); x.font = F(); x.border = LINE
+            if isinstance(v, str) and c != "Match": x.data_type = "s"    # drawing text never becomes a formula
+            x.alignment = Alignment(vertical="top", wrap_text=True)
             if c in TODO: x.fill = FILL
             if c == "Severity": x.fill = PatternFill("solid", fgColor=SEV[v])
     ws.freeze_panes = "B5"; ws.auto_filter.ref = f"A4:{CL(len(cols))}{len(rows) + 4}"
@@ -69,7 +71,7 @@ def cause_matrix(wb, ce):
         x = ws.cell(4, j, h); x.font = F(bold=True, color="FFFFFF"); x.fill = HEAD; x.alignment = Alignment(text_rotation=90 if j > 3 else 0, horizontal="center", vertical="bottom"); ws.column_dimensions[CL(j)].width = 16 if j < 4 else 5
     ws.row_dimensions[4].height = 75
     for i, c in enumerate(cs, 5):
-        for j, v in enumerate(c, 1): ws.cell(i, j, v).font = F()
+        for j, v in enumerate(c, 1): x = ws.cell(i, j, v); x.font = F(); x.data_type = "s"
         for j, e in enumerate(ef, 4):
             x = ws.cell(i, j, "X" if (c[0], c[2], e) in on else None); x.font = F(bold=True); x.alignment = Alignment(horizontal="center"); x.border = LINE
     ws.freeze_panes = "D5"

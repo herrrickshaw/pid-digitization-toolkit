@@ -6,6 +6,10 @@ TRIP = re.compile(r"(HH|LL)$|^[A-Z]S[HL]")
 def src(S, o): return dict(Drawing=S["dwg"], Rev=S["rev"], X=round(o["at"][0]), Y=round(o["at"][1]))
 def join(xs): return ", ".join(dict.fromkeys(str(x) for x in xs if x))
 
+def number(x):
+    """Leading number of a register value ("20 m3" -> 20.0), or None."""
+    m = re.match(r"\s*(-?\d+(?:\.\d+)?)", str(x or "")); return float(m[1]) if m else None
+
 def build(sheets, reg, cfg):
     D = {}; eq_reg = {r["tag"]: r for r in reg.get("equipment", [])}; in_reg = {r["tag"]: r for r in reg.get("instruments", [])}
     # --- line list: one row per line number, merged across sheets
@@ -46,7 +50,7 @@ def build(sheets, reg, cfg):
     out = []
     for S in sheets:
         for e in S["equipment"]:
-            d, r = data.get(e["tag"], {}), eq_reg.get(e["tag"], {}); f = lambda x: float(x) if x not in (None, "") else None
+            d, r = data.get(e["tag"], {}), eq_reg.get(e["tag"], {}); f = number
             out.append({"Tag": e["tag"] or "(untagged)", "Type": cfg["equipment_types"].get(e.get("cls"), ""), "Service": d.get("service", ""), "P&ID capacity": f(d.get("cap")),
                 "Datasheet capacity": f(r.get("capacity")), "Unit": d.get("unit", ""), "P&ID design P (barg)": f(d.get("dp")), "Datasheet design P (barg)": f(r.get("design_p")),
                 "P&ID design T (C)": f(d.get("dt")), "Datasheet design T (C)": f(r.get("design_t")), "Match": None, "Connected lines": join(e.get("lines", [])), "Scope": e["status"], **src(S, e)})

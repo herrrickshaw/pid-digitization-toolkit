@@ -5,12 +5,12 @@ Coordinates: points, origin top-left. Supported: vector PDF, DXF, scanned PDF / 
 """
 import hashlib, math, os
 
-MAX_PX = 10000   # OCR engine limit is 32767; larger only costs time
+MAX_PX = 4200    # longest side used for OCR; larger was slower and no more accurate on the tuning drawings
 
 def sha(path):
     with open(path, "rb") as f: return hashlib.sha256(f.read()).hexdigest()
 
-def _new(kind): return dict(kind=kind, segs=[], polys=[], circles=[], texts=[])
+def _new(kind): return dict(kind=kind, size=None, segs=[], polys=[], circles=[], texts=[])
 
 def _as_circle(pts):
     """CAD exports often explode circles into many short chords."""
@@ -59,15 +59,107 @@ def read_pdf(path, ocr=True):
                         _add_path(pg, chain, False, w, dash, rgb, fill); chain = []
                     chain = chain or [tuple(i[1])]; chain.append(tuple(i[2]))
             if len(chain) > 1: _add_path(pg, chain, bool(d.get("closePath")), w, dash, rgb, fill)
-        if not pg["texts"] and ocr:                       # no text layer: treat as scan
-            import numpy as np
-            z = min(300 / 72, MAX_PX / max(page.rect.width, page.rect.height)); px = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY)
-            pg = read_scan(np.frombuffer(px.samples, "uint8").reshape(px.h, px.stride)[:, :px.w], z)
-        pages.append(pg)
+        if not pg["texts"] and ocr: pg = read_scan(*_page_image(page))   # no text layer: treat as scan
+        pg["size"] = max(page.rect.width, page.rect.height); pages.append(pg)
     return pages
+
+def _page_image(page):
+    """Grey image of a page and its pixels per point. Uses the embedded scan itself when one fills the page."""
+    import cv2, numpy as np, pymupdf
+    ims = page.get_images()
+    if len(ims) == 1 and not page.rotation and not page.get_drawings():
+        r = page.get_image_rects(ims[0][0])
+        if len(r) == 1 and abs(r[0].width - page.rect.width) < 0.02 * page.rect.width and abs(r[0].height - page.rect.height) < 0.02 * page.rect.height:
+            im = cv2.imdecode(np.frombuffer(page.parent.extract_image(ims[0][0])["image"], "uint8"), 0)
+            if im is not None: return im, im.shape[1] / page.rect.width
+    z = MAX_PX / max(page.rect.width, page.rect.height)
+    px = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY)
+    return np.frombuffer(px.samples, "uint8").reshape(px.h, px.stride)[:, :px.w].copy(), z
+
+_ENGINE = None
+def _engine():
+    """Neural OCR that runs on this machine; no drawing leaves it. None if not installed."""
+    global _ENGINE
+    if _ENGINE is None:
+        try:
+            import logging
+            from rapidocr import RapidOCR
+            logging.getLogger("RapidOCR").setLevel(logging.ERROR)
+            _ENGINE = RapidOCR(params={"Global.log_level": "critical", "Global.max_side_len": 4000,
+                                       "EngineConfig.onnxruntime.intra_op_num_threads": int(os.environ.get("PIDKIT_THREADS", "-1"))})
+        except ImportError: _ENGINE = False
+    return _ENGINE or None
 
 def read_scan(img, zoom=300 / 72):
     """OCR route. Gives TAGS ONLY, no pipe connectivity. Low confidence goes to the reviewer."""
+    import cv2
+    if _engine() is None: return _read_scan_tesseract(img, zoom)
+    k = min(1.0, MAX_PX / max(img.shape))
+    if k < 1: img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    zoom *= k; pg = _new("scan"); items = _ocr_tiles(img); pt = lambda b: tuple(v / zoom for v in b)
+    for s, c, b in items: pg["texts"].append(dict(s=s, box=pt(b), rot=b[3] - b[1] > 1.5 * (b[2] - b[0]), conf=c))
+    for (x, y), r, words in _bubbles(img, items): pg["circles"].append(dict(c=(x / zoom, y / zoom), r=r / zoom, fill=False, rgb=(0, 0, 0), words=words))
+    return pg
+
+def _ocr_tiles(img, T=1600, ov=450):
+    """OCR in overlapping tiles. Text cut by an inner tile edge is dropped; the neighbour tile holds it whole,
+    provided the overlap is wider than the longest tag."""
+    import cv2
+    H, W = img.shape; out = []
+    def starts(n): return [0] if n <= T else [*range(0, n - T, T - ov), n - T]
+    for y in starts(H):
+        for x in starts(W):
+            t = img[y:y + T, x:x + T]
+            if (t < 140).mean() < .0005: continue
+            r = _engine()(cv2.cvtColor(t, cv2.COLOR_GRAY2BGR), use_det=True, use_cls=False, use_rec=True)   # the upside-down classifier turned 002 into 200
+            if r.boxes is None: continue
+            for q, s, c in zip(r.boxes, r.txts, r.scores):
+                (x0, y0), (x1, y1) = q.min(0), q.max(0); h, w = t.shape
+                if (x and x0 < 3) or (y and y0 < 3) or (x + w < W and x1 > w - 3) or (y + h < H and y1 > h - 3): continue
+                if y1 - y0 > 1.5 * (x1 - x0):             # vertical text: read it both ways up, keep the clearer one
+                    c0 = cv2.cvtColor(t[max(int(y0), 0):int(y1) + 1, max(int(x0), 0):int(x1) + 1], cv2.COLOR_GRAY2BGR); s, c = "", 0.0
+                    for turn in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+                        z = _engine()(cv2.rotate(c0, turn), use_det=False, use_cls=False, use_rec=True)
+                        if z.txts and z.scores[0] > c: s, c = z.txts[0], z.scores[0]
+                if s.strip(): out.append((s.strip(), float(c), (float(x0 + x), float(y0 + y), float(x1 + x), float(y1 + y))))
+    out.sort(key=lambda o: -o[1]); keep = []
+    for o in out:                                         # same text seen from two tiles
+        a = o[2]; area = max((a[2] - a[0]) * (a[3] - a[1]), 1)
+        if not any(max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1])) > .5 * min(area, (b[2] - b[0]) * (b[3] - b[1])) for _, _, b in keep): keep.append(o)
+    return keep
+
+def _bubbles(img, items):
+    """Instrument bubble = letters above a number, with a circle drawn around the pair."""
+    import re, cv2, numpy as np
+    dark = cv2.dilate((img < 150).astype("uint8"), np.ones((3, 3), "uint8")); H, W = img.shape; out = []
+    ang = np.linspace(0, 2 * np.pi, 60, endpoint=False); ca, sa = np.cos(ang), np.sin(ang)
+    fn = [i for i in items if re.fullmatch(r"[A-Z]{2,5}", i[0])]; num = [i for i in items if re.fullmatch(r"\d[\dA-Za-z\-/.]*", i[0])]; used = set()
+    pairs = []
+    for i, f in enumerate(fn):
+        a = f[2]; h = a[3] - a[1]; cx = (a[0] + a[2]) / 2
+        for j, n in enumerate(num):
+            gap = n[2][1] - a[3]; dx = abs((n[2][0] + n[2][2]) / 2 - cx)
+            if -.5 * h < gap < 1.2 * h and dx < .9 * h: pairs.append((abs(gap) + dx, i, j))
+    seen = set()
+    for _, i, j in sorted(pairs):                         # closest pairs first, each text used once
+        if i in seen or j in used: continue
+        f, n = fn[i], num[j]; a, b = f[2], n[2]; h = a[3] - a[1]; cx = (a[0] + a[2]) / 2
+        my = (a[1] + b[3]) / 2; mx = (cx + (b[0] + b[2]) / 2) / 2; ring = (0, 0, 0, 0)
+        for r in np.arange(1.0 * h, 3.6 * h, max(h * .05, .5)):
+            for dy in np.arange(-.8, .81, .2) * h:
+                for dx in np.arange(-.4, .41, .2) * h:
+                    X, Y = np.rint(mx + dx + r * ca).astype(int), np.rint(my + dy + r * sa).astype(int); ok = (X >= 0) & (X < W) & (Y >= 0) & (Y < H)
+                    v = dark[Y[ok], X[ok]].sum() / 60
+                    if v > ring[0]: ring = (v, mx + dx, my + dy, r)
+        if ring[0] < .72: continue
+        _, x, y, r = ring
+        if np.hypot(cx - x, (a[1] + a[3]) / 2 - y) > .9 * r: continue   # letters outside the circle are a caption
+        used.add(j); seen.add(i)
+        out.append(((float(x), float(y)), float(r), [(f[0], f[1]), (n[0], n[1])]))
+    return out
+
+def _read_scan_tesseract(img, zoom):
+    """Fallback when rapidocr is not installed. Weak on real drawings."""
     import cv2, pytesseract
     from collections import defaultdict
     pg = _new("scan"); rows = defaultdict(list)
@@ -132,5 +224,7 @@ def read_any(path):
     if ext == ".dxf": return read_dxf(path)
     if ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff"):
         import cv2
-        return [read_scan(cv2.imread(path, 0))]
+        im = cv2.imread(path, 0)
+        if im is None: raise ValueError("Image could not be read")
+        return [read_scan(im, max(im.shape) / 1190)]       # assume A3 so sizes are comparable
     raise ValueError(f"Unsupported file type {ext} (convert DWG to DXF first)")

@@ -35,7 +35,7 @@ Cloned and inspected on 22 December 2026. None of their code is included here. R
 
 | Repo | Licence | Use it for |
 |---|---|---|
-| [hkoziolek/DiagEx-Repro](https://github.com/hkoziolek/DiagEx-Repro) (ABB authors) | Apache-2.0 | Scan route: vision-model agent that writes DEXPI. Its own results file averages F1 0.92 for equipment and 0.90 for instruments on 10 drawings, but 0.29 for connections on 3. Also 10 public P&IDs with checked answers |
+| [hkoziolek/DiagEx-Repro](https://github.com/hkoziolek/DiagEx-Repro) (ABB authors) | Apache-2.0 | Scan route: vision-model agent that writes DEXPI. Its own results file averages F1 0.92 for equipment and 0.90 for instruments on 10 drawings, but 0.29 for connections on 3. Also 10 public P&IDs with an answer key (it has some errors, see README) |
 | [process-intelligence-research/pyDEXPI](https://github.com/process-intelligence-research/pyDEXPI) (TU Delft) | AGPL-3.0 | DEXPI 2.0.1 read, write and graph tools |
 | [Azure-Samples/digitization-of-piping-and-instrument-diagrams](https://github.com/Azure-Samples/digitization-of-piping-and-instrument-diagrams) (Microsoft) | MIT | Symbol, text and line detection plus graph building as a service |
 | [mgupta70/PID_Symbol_Detection](https://github.com/mgupta70/PID_Symbol_Detection) | MIT | Two-stage symbol detection with few-shot classes; suits a client's own legend |

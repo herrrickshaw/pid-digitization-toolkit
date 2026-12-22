@@ -5,3 +5,5 @@ output/
 demo/
 !sample/output/
 .env
+.coverage*
+!.coveragerc

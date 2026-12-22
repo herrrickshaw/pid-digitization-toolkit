@@ -3,23 +3,28 @@
 Reads P&IDs, builds one connected data model, and writes the line, valve, specialty, tie-in and demolition lists,
 equipment and instrument indexes, cause and effect, and draft control narratives. Consistency checks always run.
 
-**Status: v0.1, early.** Full scores exist only for generated test drawings. On 10 outside public P&IDs the result was mixed; see below.
+**Status: v0.2, early.** Lists from CAD drawings are fully scored only on generated drawings. Scans give tag lists that need checking.
 
 ## Test results
 
 | Test | Result |
 |---|---|
 | Generated CAD drawings (PDF, DXF, messy PDF), up to 89 sheets | All items and planted errors correct. The generator shares this tool's assumptions, so this tests the code, not real-world accuracy. |
-| 10 public P&IDs, legend not configured | Pilot gate stopped the run, as it should |
-| Tag text readable, 2 public vector PDFs | 24 of 29 equipment, 42 of 42 instruments |
-| Tag text readable, 8 public scans or image PDFs | 26 of 162 equipment, 3 of 307 instruments. **Do not use the scan route for real work yet.** |
+| Code tests | 23 pass, 95% of lines covered |
+| Public scans, 5 not used for tuning | Instrument tags readable 164 of 196 (3 of 196 with the earlier OCR). Equipment 70 of 118 (15 before) |
+| Same 5: instrument bubbles read as complete tags | 178 of 199 match the answer key; 191 of 199 match the drawing when checked by eye |
+| Public scans, 3 used for tuning | Instruments 90 of 111, equipment 43 of 44 |
 
-The public set is from [DiagEx-Repro](https://github.com/hkoziolek/DiagEx-Repro). Repeat it with `python tests/external_check.py DiagEx-Repro`.
-It measures whether tag text can be read, not whether the lists are right.
+Notes on the public test:
+- Drawings and answer key come from [DiagEx-Repro](https://github.com/hkoziolek/DiagEx-Repro). Repeat with `python tests/external_check.py DiagEx-Repro`.
+- It checks tag text, not pipe connections or finished lists.
+- One fix (upside-down reading of short tags) was made after seeing errors on the 5 drawings. The first run, before that, gave 163 of 196 and 174 of 199.
+- The key has errors. On `open100-1` the drawing shows 11857 and 11561 where the key has 1857 and 1156. Scores above use the key as published.
+- Low-resolution scans are weakest: on `two-tanks`, 27 of 67 equipment tags were readable.
 
 ## Quick start
 
-    pip install -r requirements.txt          # scans also need the Tesseract program
+    pip install -r requirements.txt          # includes the OCR used for scans; runs offline
     python -m pidkit synth demo --sheets 3   # make test drawings
     python -m pidkit run demo/drawings --registers demo/registers --out demo/output --demo
     python -m pidkit score demo/output/model.json demo/truth.json
@@ -33,7 +38,7 @@ It measures whether tag text can be read, not whether the lists are right.
 | 1 Read | `ingest.py` | Vector PDF, DXF or scan becomes plain lines, shapes and text. Convert DWG to DXF first. |
 | 2 Interpret | `interpret.py` | Shapes become symbols, text becomes tags, pipes and signals become a connected graph. |
 | 3 Deliver | `deliver.py` | The graph becomes the lists. Lines that cross sheets are merged. |
-| 4 Check | `checks.py` | 28 rules plus a count check: symbols seen must equal rows written. |
+| 4 Check | `checks.py` | 30 rules plus a count check: symbols seen must equal rows written. |
 | 5 Export | `export.py` | Excel review workbook, narrative text, `model.json`. |
 
 A run starts with a pilot of 3 drawings spread across the set. If the pilot gate fails, the run stops before scaling.
@@ -62,7 +67,7 @@ Cause and effect output is a draft. Verify it against the HAZOP/LOPA and the saf
 ## Known limits
 
 - Valve type comes from the tag prefix, not from the symbol shape. Untagged valves are listed, but not typed.
-- Scans are weak on real drawings (see test results) and give tag lists only: no from/to, tie-ins, demolition scope, loops or trips.
+- Scans give tag lists only: no from/to, tie-ins, demolition scope, loops or trips. Allow about a minute per sheet, and check every tag.
 - Symbols it looks for: bow-tie valves, bubbles, diamonds, five-sided connectors, rectangles and circles for equipment. Other shapes need new rules in `interpret.py`.
 - PDFs whose text is drawn as strokes (common with SHX fonts) have no readable text. Export again with TrueType text, or print to image and use the scan route.
 - New/existing/demolition scope relies on line colour. Hatching and revision clouds are not read.
@@ -72,7 +77,7 @@ Cause and effect output is a draft. Verify it against the HAZOP/LOPA and the saf
 
 1. Run on 3 to 5 real drawings and tune the legend.
 2. Symbol templates for your valve types.
-3. Replace the scan route with a trained detector or a vision-model agent (see `LANDSCAPE.md`, reusable repos).
+3. Line tracing on scans, so they get from/to as well (see `LANDSCAPE.md`, reusable repos).
 4. DEXPI export through pyDEXPI, for Smart P&ID, AVEVA, COMOS or Plant 3D.
 5. Rule-suggested interlocks, compared with the ones drawn.
 
@@ -80,5 +85,5 @@ See `LANDSCAPE.md` for vendors, users and papers.
 
 ## Licence
 
-No licence has been chosen yet, so normal copyright applies: others can view this code but not reuse it.
+This code is MIT. Its PDF library, PyMuPDF, is AGPL or commercial, so check that before you distribute or host a product built on it.
 Drawings in `sample/` are generated and describe no real plant.

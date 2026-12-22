@@ -16,7 +16,7 @@ def test_vector_routes(tmp_path, fmt):
 def test_clean_set_has_no_false_alarms(tmp_path):
     _, M, _ = go(tmp_path, "pdf", 6, "--clean"); assert M["findings"] == []
 def test_scan_reads_tags(tmp_path):
-    R, M, out = go(tmp_path, "scan", 2); assert R["valve tags"]["precision"] > .95 and R["line numbers"]["recall"] > .85
+    R, M, out = go(tmp_path, "scan", 2); assert R["valve tags"]["precision"] > .95 and R["equipment"]["recall"] == 1 and R["instruments"]["recall"] >= .9; exp = R["line numbers"]["expected"]; assert R["line numbers"]["correct"] >= exp - 1
     assert "WARNING" in out and M["deliverables"]["Cause & Effect"] == []
 def test_wrong_legend_stops_at_pilot(tmp_path):
     cli("synth", tmp_path / "s", "--sheets", 5); c = tmp_path / "bad.yaml"; c.write_text((ROOT / "config/project.yaml").read_text().replace("valve_size: [9, 22]", "valve_size: [30, 40]"))

@@ -1,4 +1,5 @@
 """Stage 5. Review workbook, narratives and JSON model."""
+import csv, os
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as CL
@@ -12,14 +13,14 @@ TODO = {"Design P (barg)", "Design T (C)", "Method / shutdown need", "Isolation 
 def table(wb, name, rows, note):
     ws = wb.create_sheet(name); ws["A1"] = name; ws["A1"].font = F(size=14, bold=True); ws["A2"] = note; ws["A2"].font = F(italic=True, color="595959")
     if not rows: ws["A4"] = "No items found."; ws["A4"].font = F(); return ws
-    cols = list(rows[0])
+    cols = list(dict.fromkeys(c for r in rows for c in r))
     for j, c in enumerate(cols, 1):
         x = ws.cell(4, j, c); x.font = F(bold=True, color="FFFFFF"); x.fill = HEAD; x.alignment = Alignment(wrap_text=True, vertical="center")
-        w = max([len(c) * .7] + [len(str(r[c])) for r in rows if r[c] is not None]); ws.column_dimensions[CL(j)].width = min(max(w + 3, 9), 26 if "Narrative" not in c else 95)
+        w = max([len(c) * .7] + [len(str(r[c])) for r in rows if r.get(c) is not None]); ws.column_dimensions[CL(j)].width = min(max(w + 3, 9), 26 if "Narrative" not in c else 95)
     ws.row_dimensions[4].height = 32
     for i, r in enumerate(rows, 5):
         for j, c in enumerate(cols, 1):
-            v = r[c]
+            v = r.get(c)
             if c == "Match":
                 t = {k: CL(cols.index(k) + 1) + str(i) for k in cols}; P = ("capacity", "design P (barg)", "design T (C)")
                 v = f'=IF({t["Datasheet capacity"]}="","No datasheet",IF(AND(' + ",".join(f'{t["P&ID " + p]}={t["Datasheet " + p]}' for p in P) + '),"OK","DIFFERS"))'
@@ -75,6 +76,15 @@ def cause_matrix(wb, ce):
         for j, e in enumerate(ef, 4):
             x = ws.cell(i, j, "X" if (c[0], c[2], e) in on else None); x.font = F(bold=True); x.alignment = Alignment(horizontal="center"); x.border = LINE
     ws.freeze_panes = "D5"
+
+def csv_lists(folder, D):
+    """One CSV per list. Cells that a spreadsheet would run as a formula are quoted."""
+    os.makedirs(folder, exist_ok=True)
+    safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    for name, rows in D.items():
+        with open(os.path.join(folder, name.lower().replace(" & ", "_and_").replace(" ", "_") + ".csv"), "w", newline="", encoding="utf-8") as f:
+            cols = list(dict.fromkeys(c for r in rows for c in r)); w = csv.writer(f); w.writerow(cols)
+            w.writerows([safe(r.get(c)) for c in cols] for r in rows)
 
 def narratives(path, D):
     out = ["# Control narratives and trips (DRAFT)\n", "Generated from P&ID signal lines. Verify against the HAZOP/LOPA and safety requirements specification before use.\n"]; d = None

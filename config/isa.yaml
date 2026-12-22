@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# PROFILE FOR DRAWINGS YOU DID NOT MAKE (public or third-party P&IDs).
+# Loose ISA-style tag rules, pipe width and drawing number worked out per sheet.
+# Use:  python -m pidkit run drawings --profile isa
+# Results are a first reading to check by hand. For your own project, edit project.yaml instead.
+# ---------------------------------------------------------------------------
+drawing_no: '(?:DWG|DRAWING) NO[.:]\s*(?P<dwg>[A-Z0-9&]+(?:-[A-Z0-9&]+)+)'
+revision: 'REV[.:]\s*(?P<rev>\w+)'
+
+patterns:            # full-match; a list means any one of them. Order matters: the first kind to match wins
+  line:
+    - '(?P<size>\d{1,4}(?:\.\d+|-\d/\d|/\d)?)"?-(?P<fluid>[A-Z]{2,5})(?:-(?P<seq>\d{2,5}))?(?:-(?P<spec>[A-Z0-9]{2,5}))?(?:-(?P<insul>[A-Z]{1,2}))?'
+    - '(?P<size>\d{1,4})-(?P<spec>\d{1,3}[A-Z]{1,2})-(?P<fluid>[A-Z]{2,5})-(?P<seq>\d{2,5})'
+  valve: '(?P<cls>VAL|VLV|BFV|GTV|CHV|PRV|HV|NRV|PSV|PRV|XV|BV|CV|GV|NV|SV|MOV|AOV|SOV|FCV|LCV|PCV|TCV|FV|LV|PV|TV|ZV)-[A-Z]?\d{2,6}[A-Z]?(?:-[A-Z0-9])?'
+  specialty: '(?P<cls>STR|FLG|SG|FA|RD|TRAP|DMP)-[A-Z]?\d{2,6}[A-Z]?(?:-[A-Z0-9])?'
+  tiein: 'TP-?\d{2,5}'
+  interlock: 'I-\d{2,5}'
+  opc: '(?P<dir>TO|FROM) (?P<ref>.+)'
+  equipment: '(?P<cls>(?!REV|DWG|ISO|NO|DN)[A-Z]{1,5})-[A-Z]?\d{2,6}[A-Z]?'
+equipment_data: '(?P<tag>[A-Z]{1,5}-\d{2,6}[A-D]?) \| (?P<service>[^|]+) \| CAP (?P<cap>[\d.]+) (?P<unit>\S+) \| DP (?P<dp>[\d.]+) barg \| DT (?P<dt>[\d.]+) C'
+bubble_function: '[A-Z]{1,5}'
+bubble_loop: '[A-Z]?\d{1,6}[A-Z]?(?:[.,] ?\d{0,4}[A-Z]?)*'
+demolish_note: 'DEMOLISH'
+
+geometry:
+  reference_side: 1190
+  pipe_min_width: auto
+  touch_tol: 2.0
+  label_max_dist: 14
+  valve_tag_max_dist: 24
+  valve_size: [6, 24]
+  bubble_radius: [5, 17]
+  tiein_radius: [1.5, 4.5]
+
+title_fallback: true       # no "DWG NO:" line: take the largest number-like text in the title block corner
+tag_only_rows: true        # list a tag even when its symbol shape is not recognised
+drop_untagged: [specialties, equipment, tieins, interlocks]   # on unfamiliar drawings these shapes are mostly noise
+skip_checks: [L01, L04, L05, L06, L08, V01, V02, T01, I03, I04] # need your pipe classes, full tracing, or one bubble per tag
+line_rows: connected                                           # drop unlabelled strokes that touch no symbol
+
+status_colours: {existing: [0, 0, 0], new: [0, 0, 1], demolish: [1, 0, 0]}
+line_break_valves: [PSV]
+valve_types: {VAL: Valve, VLV: Valve, BFV: Butterfly valve, GTV: Gate valve, CHV: Check valve, HV: Manual isolation valve, NRV: Check valve, PSV: Pressure safety valve, PRV: Pressure reducing / relief valve, XV: Shutdown valve (on/off),
+  BV: Ball or butterfly valve, CV: Check or control valve, GV: Gate valve, NV: Needle valve, SV: Solenoid valve, MOV: Motor operated valve, AOV: Air operated valve,
+  SOV: Solenoid operated valve, FCV: Flow control valve, LCV: Level control valve, PCV: Pressure control valve, TCV: Temperature control valve,
+  FV: Flow control valve, LV: Level control valve, PV: Pressure control valve, TV: Temperature control valve, ZV: Positioned on/off valve}
+valve_groups: {BFV: Manual, GTV: Manual, CHV: Manual, HV: Manual, NRV: Manual, BV: Manual, GV: Manual, NV: Manual, PSV: Relief, PRV: Relief, XV: Shutdown, ZV: Shutdown, SV: Shutdown, SOV: Shutdown,
+  MOV: Actuated, AOV: Actuated, FCV: Control, LCV: Control, PCV: Control, TCV: Control, FV: Control, LV: Control, PV: Control, TV: Control}
+specialty_types: {STR: Strainer, FLG: Flame arrestor, SG: Sight glass, FA: Flame arrestor, RD: Rupture disc, TRAP: Trap, DMP: Damper}
+equipment_types: {V: Vessel, P: Pump, E: Heat exchanger, HE: Heat exchanger, T: Tank, TK: Tank, C: Column, R: Reactor, K: Compressor, PUMP: Pump, B: Blower, BL: Blower}
+measured: {L: level, F: flow, P: pressure, T: temperature, A: analysis}
+fluids: {}
+insulation: {}
+pipe_classes: {}
+
+pilot_gate:
+  require_titles: false    # figures cut from papers often have no title block
+  min_attached_pct: 0
+  min_reconciled_pct: 100

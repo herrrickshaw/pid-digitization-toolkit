@@ -5,6 +5,7 @@ Coordinates: points, origin top-left. Supported: vector PDF, DXF, scanned PDF / 
 """
 import hashlib, math, os
 
+OUTLINED_MIN = 500    # this many shapes with no text means the lettering is drawn as strokes
 MAX_PX = 4200    # longest side used for OCR; larger was slower and no more accurate on the tuning drawings
 
 def sha(path):
@@ -30,10 +31,48 @@ def _add_path(pg, pts, closed, w, dash, rgb, fill):
         for p, q in zip(pts, pts[1:]):
             if math.dist(p, q) > 0.5: pg["segs"].append(dict(p=p, q=q, w=w, dash=dash, rgb=rgb))
 
-def read_pdf(path, ocr=True):
+def _to_view(pg, page):
+    """Move drawing primitives from the stored page frame into the frame the reader sees."""
     import pymupdf
-    pages = []
-    for page in pymupdf.open(path):
+    m = page.rotation_matrix
+    pt = lambda p: tuple(pymupdf.Point(p) * m)
+    for s in pg["segs"]: s["p"], s["q"] = pt(s["p"]), pt(s["q"])
+    for q in pg["polys"]: q["pts"] = [pt(p) for p in q["pts"]]
+    for c in pg["circles"]: c["c"] = pt(c["c"])
+
+def _outlined(pg, page):
+    """CAD exports often draw lettering as strokes: the pipes are exact but there is no text to read.
+    Keep the vector shapes, take the words from OCR, and drop the little strokes that made up those words."""
+    if page.rotation: _to_view(pg, page)
+    pg["texts"] = read_scan(*_page_image(page))["texts"]
+    boxes = [t["box"] for t in pg["texts"]]
+    def lettering(pts):
+        x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts); x1, y1 = max(p[0] for p in pts), max(p[1] for p in pts)
+        return any(x0 >= b[0] - 1 and y0 >= b[1] - 1 and x1 <= b[2] + 1 and y1 <= b[3] + 1 for b in boxes)
+    pg["segs"] = [s for s in pg["segs"] if not lettering((s["p"], s["q"]))]
+    pg["polys"] = [q for q in pg["polys"] if not lettering(q["pts"])]
+    pg["circles"] = [c for c in pg["circles"] if not lettering(((c["c"][0] - c["r"], c["c"][1] - c["r"]), (c["c"][0] + c["r"], c["c"][1] + c["r"])))]
+    pg["ocr_text"] = True
+
+def _upright(pg, page):
+    """CAD plots are often stored sideways with a rotate flag. Turn everything to the reader's view when that
+    makes more of the text read left to right; leave it alone when the flag itself turns the drawing sideways."""
+    if 2 * sum(t["rot"] for t in pg["texts"]) <= len(pg["texts"]): return
+    import pymupdf
+    def box(b):
+        r = pymupdf.Rect(b) * page.rotation_matrix; r.normalize(); return tuple(r)
+    for t in pg["texts"]: t["box"], t["rot"] = box(t["box"]), not t["rot"]
+    _to_view(pg, page)
+    pg["turned"] = page.rotation
+
+def read_pdf(path, ocr=True, pages=None, pid_only=False):
+    """pages: "2,4,6-8" (default all). pid_only: keep only pages that look like P&IDs."""
+    import pymupdf
+    from .pdftools import is_pid, parse_pages
+    doc = pymupdf.open(path); out = []
+    for n in (parse_pages(pages, len(doc)) if pages else range(len(doc))):
+        page = doc[n]
+        if pid_only and page.get_text("words") and not is_pid(page): continue
         pg = _new("pdf")
         for b in page.get_text("dict")["blocks"]:
             for ln in b.get("lines", []):
@@ -59,9 +98,12 @@ def read_pdf(path, ocr=True):
                         _add_path(pg, chain, False, w, dash, rgb, fill); chain = []
                     chain = chain or [tuple(i[1])]; chain.append(tuple(i[2]))
             if len(chain) > 1: _add_path(pg, chain, bool(d.get("closePath")), w, dash, rgb, fill)
-        if not pg["texts"] and ocr: pg = read_scan(*_page_image(page))   # no text layer: treat as scan
-        pg["size"] = max(page.rect.width, page.rect.height); pages.append(pg)
-    return pages
+        if not pg["texts"] and ocr:                                      # no text layer
+            if len(pg["segs"]) + len(pg["polys"]) > OUTLINED_MIN: _outlined(pg, page)
+            else: pg = read_scan(*_page_image(page))                     # a real scan
+        elif page.rotation in (90, 270): _upright(pg, page)
+        pg["size"] = max(page.rect.width, page.rect.height); pg["page"] = n + 1 if len(doc) > 1 else None; out.append(pg)
+    return out
 
 def _page_image(page):
     """Grey image of a page and its pixels per point. Uses the embedded scan itself when one fills the page."""
@@ -218,9 +260,9 @@ def read_dxf(path):
             pg["texts"].append(dict(s=s, box=box, rot=rot, conf=1.0))
     return [pg]
 
-def read_any(path):
+def read_any(path, pages=None, pid_only=False):
     ext = os.path.splitext(path)[1].lower()
-    if ext == ".pdf": return read_pdf(path)
+    if ext == ".pdf": return read_pdf(path, pages=pages, pid_only=pid_only)
     if ext == ".dxf": return read_dxf(path)
     if ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff"):
         import cv2

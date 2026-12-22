@@ -17,6 +17,7 @@ RULES = {  # code: (severity, what it means)
 def run_checks(sheets, D, reg, cfg):
     F = []
     def add(code, S, item, detail, at=None):
+        if code in cfg.get("skip_checks", ()): return
         F.append({"Code": code, "Severity": RULES[code][0], "Finding": RULES[code][1], "Item": str(item), "Detail": detail, "Drawing": S["dwg"] if isinstance(S, dict) else (S or ""),
                   "X": round(at[0]) if at else None, "Y": round(at[1]) if at else None, "Reviewer decision": None})
     eq = {r["tag"]: r for r in reg.get("equipment", [])}; ins = {r["tag"]: r for r in reg.get("instruments", [])}; seen = defaultdict(list)
@@ -61,10 +62,11 @@ def run_checks(sheets, D, reg, cfg):
     for S in sheets:
         for l in S["lines"]:
             if not l["tag"]: continue
-            seqs[l["seq"], l["fluid"]].setdefault((l["size"], l["spec"], l["insul"]), (S, l))
+            if l.get("seq"): seqs[l["seq"], l["fluid"]].setdefault((l["size"], l["spec"], l["insul"]), (S, l))
             pc = cfg["pipe_classes"].get(l["spec"])
             if sizes.setdefault(l["tag"], S["dwg"]) == S["dwg"]:
-                if not pc: add("L04", S, l["tag"], f"Class {l['spec']}", l["at"])
+                if not l.get("spec"): pass
+                elif not pc: add("L04", S, l["tag"], f"Class {l['spec']}", l["at"])
                 elif l["fluid"] not in pc["fluids"]: add("L05", S, l["tag"], f"{l['fluid']} in class {l['spec']}", l["at"])
     for (q, fl), V in seqs.items():
         if len(V) > 1:
@@ -97,7 +99,7 @@ def run_checks(sheets, D, reg, cfg):
     for r in D["Equipment Index"]:
         on.add(r["Tag"])
         if r["Tag"].startswith("("): continue
-        if r["Tag"] not in eq: add("Q01", r["Drawing"], r["Tag"], "", (r["X"], r["Y"])); continue
+        if eq and r["Tag"] not in eq: add("Q01", r["Drawing"], r["Tag"], "", (r["X"], r["Y"])); continue
         bad = [f"{n}: P&ID {r['P&ID ' + n]:g}, datasheet {r['Datasheet ' + n]:g}" for n in ("capacity", "design P (barg)", "design T (C)") if None not in (r["P&ID " + n], r["Datasheet " + n]) and abs(r["P&ID " + n] - r["Datasheet " + n]) > 1e-6]
         if bad: add("Q02", r["Drawing"], r["Tag"], "; ".join(bad), (r["X"], r["Y"]))
     for t in eq.keys() - on: add("Q03", "", t, "Register only")

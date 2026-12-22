@@ -1,9 +1,11 @@
 """Stage 3. Sheets -> plant-wide deliverables (plain lists of dicts)."""
 import re
 from collections import defaultdict
+from .isa import decode
 
 TRIP = re.compile(r"(HH|LL)$|^[A-Z]S[HL]")
 def src(S, o): return dict(Drawing=S["dwg"], Rev=S["rev"], X=round(o["at"][0]), Y=round(o["at"][1]))
+def found(o): return {"Found by": o["found"]} if o.get("found") else {}
 def join(xs): return ", ".join(dict.fromkeys(str(x) for x in xs if x))
 
 def number(x):
@@ -33,9 +35,9 @@ def build(sheets, reg, cfg):
     def ln(v): return v["line"] or " / ".join(x for x in dict.fromkeys(v.get("runs") or []) if x)
     D["Valve List"] = [{"Tag": v["tag"] or "(untagged)", "Group": cfg["valve_groups"].get(v["cls"], ""), "Type": cfg["valve_types"].get(v["cls"], "Valve symbol, no tag"),
         "Line number": " / ".join(x for x in dict.fromkeys(v.get("runs") or []) if x) if v.get("breaks") else ln(v), "Size (in)": sz.get(ln(v).split(" / ")[0], {}).get("Size (in)"),
-        "Pipe class": sz.get(ln(v).split(" / ")[0], {}).get("Pipe class"), "Set point": in_reg.get(v["tag"], {}).get("setpoint", ""), "Scope": v["status"], **src(S, v)} for S in sheets for v in S["valves"]]
+        "Pipe class": sz.get(ln(v).split(" / ")[0], {}).get("Pipe class"), "Set point": in_reg.get(v["tag"], {}).get("setpoint", ""), "Scope": v["status"], **found(v), **src(S, v)} for S in sheets for v in S["valves"]]
     D["Specialty Items"] = [{"Tag": v["tag"] or "(untagged)", "Type": cfg["specialty_types"].get(v["cls"], ""), "Line number": v.get("line"),
-        "Size (in)": sz.get(v.get("line"), {}).get("Size (in)"), "Scope": v["status"], **src(S, v)} for S in sheets for v in S["specialties"]]
+        "Size (in)": sz.get(v.get("line"), {}).get("Size (in)"), "Scope": v["status"], **found(v), **src(S, v)} for S in sheets for v in S["specialties"]]
     D["Tie-in List"] = [{"Tie-in": t["tag"] or "(untagged)", "Existing line": t.get("header"), "New line": t.get("branch"), "Existing size": sz.get(t.get("header"), {}).get("Size (in)"),
         "New size": sz.get(t.get("branch"), {}).get("Size (in)"), "Pipe class": sz.get(t.get("header"), {}).get("Pipe class"), "Method / shutdown need": None, **src(S, t)} for S in sheets for t in S["tieins"]]
     dem = []
@@ -53,10 +55,10 @@ def build(sheets, reg, cfg):
             d, r = data.get(e["tag"], {}), eq_reg.get(e["tag"], {}); f = number
             out.append({"Tag": e["tag"] or "(untagged)", "Type": cfg["equipment_types"].get(e.get("cls"), ""), "Service": d.get("service", ""), "P&ID capacity": f(d.get("cap")),
                 "Datasheet capacity": f(r.get("capacity")), "Unit": d.get("unit", ""), "P&ID design P (barg)": f(d.get("dp")), "Datasheet design P (barg)": f(r.get("design_p")),
-                "P&ID design T (C)": f(d.get("dt")), "Datasheet design T (C)": f(r.get("design_t")), "Match": None, "Connected lines": join(e.get("lines", [])), "Scope": e["status"], **src(S, e)})
+                "P&ID design T (C)": f(d.get("dt")), "Datasheet design T (C)": f(r.get("design_t")), "Match": None, "Connected lines": join(e.get("lines", [])), "Scope": e["status"], **found(e), **src(S, e)})
     D["Equipment Index"] = sorted(out, key=lambda r: r["Tag"])
-    D["Instrument Index"] = sorted([{"Tag": i["tag"] or "(unread)", "Function": i.get("fn"), "Loop": f"{i['fn'][0]}-{i['loop']}" if i.get("fn") else "", "Location": i.get("loc") or "Control system",
-        "In datasheet register": "Yes" if i["tag"] in in_reg else "No", "Range": in_reg.get(i["tag"], {}).get("range", ""), "Set point": in_reg.get(i["tag"], {}).get("setpoint", ""), "Scope": i["status"], **src(S, i)}
+    D["Instrument Index"] = sorted([{"Tag": i["tag"] or "(unread)", "Function": i.get("fn"), "Measures": decode(i.get("fn"))[0], "Does": decode(i.get("fn"))[1], "Loop": f"{i['fn'][0]}-{i['loop']}" if i.get("fn") else "", "Location": i.get("loc") or "Control system",
+        "In datasheet register": "Yes" if i["tag"] in in_reg else "No", "Range": in_reg.get(i["tag"], {}).get("range", ""), "Set point": in_reg.get(i["tag"], {}).get("setpoint", ""), "Scope": i["status"], **found(i), **src(S, i)}
         for S in sheets for i in S["instruments"]], key=lambda r: r["Tag"])
     # --- cause and effect: follow signal lines through each interlock
     ce, loops = [], []

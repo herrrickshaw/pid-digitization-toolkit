@@ -46,6 +46,13 @@ Cloned and inspected on 22 December 2026. None of their code is included here. R
 | [anuptiwari2001/Py_pid_lib](https://github.com/anuptiwari2001/Py_pid_lib) | MIT | ISA, PIP and ISO tag rules |
 | [WeiKangda/PnIDAgent](https://github.com/WeiKangda/PnIDAgent) | None stated | Reading only: interactive correction screens |
 | [equinor/NOAKADEXPI](https://github.com/equinor/NOAKADEXPI) | None stated | Reading only: symbol legend and DEXPI mapping from a real project |
+| [jgaz/pid_reader](https://github.com/jgaz/pid_reader) | GPL-3.0 | Ideas for synthetic training drawings. Last commit 2020; no trained model or symbol images included |
+| [shailavij/P_ID-Symbol-Objectdetection](https://github.com/shailavij/P_ID-Symbol-Objectdetection) | None stated | Reading only: one 2021-era TensorFlow notebook for pumps and valves; its data sits on a private drive |
+
+Note on the Azure sample: symbol detection calls a hosted model that is not included, and text reading calls a paid Azure service.
+Line detection and graph building are plain Python and could be reused without Azure.
+
+DigitalSketch.ai is a commercial service, not a repo: https://www.digitalsketch.ai/
 
 ## Standards
 

@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# PROJECT LEGEND. Edit this file to match YOUR legend sheet (P&ID 000) first.
+# Code never hard-codes a tag rule: everything project specific lives here.
+# ---------------------------------------------------------------------------
+drawing_no: 'DWG NO:\s*(?P<dwg>[A-Z&]+-\d{4})'
+revision: 'REV:\s*(?P<rev>\w+)'
+
+patterns:            # full-match regular expressions
+  line: '(?P<size>\d+(?:[.-]\d+(?:/\d+)?)?)"-(?P<fluid>[A-Z]{1,3})-(?P<seq>\d{4})-(?P<spec>[A-Z]\d[A-Z])-(?P<insul>[A-Z]{1,2})'
+  equipment: '(?P<cls>[VPETCRK])-\d{4}[A-D]?'
+  valve: '(?P<cls>HV|NRV|PSV|XV|[FLPT]V)-\d{4}'
+  specialty: '(?P<cls>STR|FLG|SG)-\d{4}'
+  tiein: 'TP-\d{4}'
+  interlock: 'I-\d{4}'
+  opc: '(?P<dir>TO|FROM) (?P<ref>P&ID-\d{4}|B\.L\.|FLARE)'
+equipment_data: '(?P<tag>[VPETCRK]-\d{4}[A-D]?) \| (?P<service>[^|]+) \| CAP (?P<cap>[\d.]+) (?P<unit>\S+) \| DP (?P<dp>[\d.]+) barg \| DT (?P<dt>[\d.]+) C'
+bubble_function: '[A-Z]{2,5}'
+bubble_loop: '\d{4}[A-Z]?'
+demolish_note: 'DEMOLISH'
+
+geometry:            # PDF points; DXF files are scaled to the same units
+  pipe_min_width: 1.2
+  touch_tol: 2.0
+  label_max_dist: 14
+  valve_tag_max_dist: 24
+  valve_size: [9, 22]
+  bubble_radius: [10, 17]
+  tiein_radius: [1.5, 4.5]
+
+status_colours:      # line colour -> scope
+  existing: [0, 0, 0]
+  new: [0, 0, 1]
+  demolish: [1, 0, 0]
+
+line_break_valves: [PSV]     # line number changes across these
+
+valve_types:
+  HV: Manual isolation valve
+  NRV: Check valve
+  PSV: Pressure safety valve
+  XV: Shutdown valve (on/off)
+  FV: Flow control valve
+  LV: Level control valve
+  PV: Pressure control valve
+  TV: Temperature control valve
+valve_groups: {HV: Manual, NRV: Manual, PSV: Relief, XV: Shutdown, FV: Control, LV: Control, PV: Control, TV: Control}
+specialty_types: {STR: Strainer, FLG: Flame arrestor, SG: Sight glass}
+equipment_types: {V: Vessel, P: Pump, E: Heat exchanger, T: Tank, C: Column, R: Reactor, K: Compressor}
+measured: {L: level, F: flow, P: pressure, T: temperature}
+
+fluids: {HC: Hydrocarbon liquid, FL: Flare gas, DR: Closed drain, N: Nitrogen, CW: Cooling water}
+insulation: {N: None, H: Heat conservation, PP: Personnel protection, C: Cold}
+pipe_classes:        # EXAMPLE values - replace with your piping material specification
+  A1A: {material: 'CS, ASTM A106 Gr.B', rating: '150#', fluids: [HC, FL, DR, N, CW]}
+  B1A: {material: 'CS, ASTM A106 Gr.B', rating: '300#', fluids: [HC, N]}
+  A3B: {material: 'SS 316L, ASTM A312', rating: '150#', fluids: [HC, DR]}
+
+pilot_gate:
+  min_attached_pct: 95       # tags read that were tied to a symbol or pipe
+  min_reconciled_pct: 100    # symbols seen = rows written

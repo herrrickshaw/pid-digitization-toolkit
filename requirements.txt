@@ -1,0 +1,8 @@
+pymupdf
+ezdxf
+openpyxl
+pyyaml
+opencv-python-headless
+pytesseract
+numpy
+pytest
